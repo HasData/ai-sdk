@@ -1,0 +1,64 @@
+{
+  "name": "@hasdata/ai-sdk",
+  "version": "1.0.0",
+  "description": "HasData tools for the Vercel AI SDK: Google Search, web scraping to Markdown, AI extraction, Google Maps and 90+ more web data APIs",
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test",
+    "version": "echo \"export const VERSION = '$npm_package_version';\" > src/version.ts",
+    "prepack": "npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HasData/ai-sdk.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "ai": "^5.0.0 || ^6.0.0 || ^7.0.0",
+    "zod": "^3.25.76 || ^4.1.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "ai": "^7.0.0",
+    "typescript": "~5.9.3",
+    "zod": "^4.1.8"
+  },
+  "keywords": [
+    "ai",
+    "ai-sdk",
+    "vercel-ai-sdk",
+    "tools",
+    "agents",
+    "web-search",
+    "google-search",
+    "web-scraping",
+    "google-maps",
+    "hasdata"
+  ],
+  "author": "HasData <info@hasdata.com>",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/HasData/ai-sdk/issues"
+  },
+  "homepage": "https://docs.hasdata.com/ai-sdk?utm_source=github&utm_medium=syndication&utm_campaign=ai-sdk"
+}
