@@ -36,7 +36,7 @@ export function trustpilotReviews(options: HasDataOptions = {}): Tool<Trustpilot
         country: z.enum(["www", "uk", "ca", "ie", "au", "nz", "de", "at", "ch", "nl", "fr", "be", "dk", "es", "it", "no", "se", "fi", "pl", "pt", "br", "jp"]).optional().describe("Trustpilot country site to read the company from. Reviews are shared across sites; the country sets the default review language (e.g. `de` German, `br` Portuguese), which the `language` parameter can override. Default is `www` (English)."),
         language: z.string().optional().describe("Review language as an ISO code, e.g. `en`, `de`, `ru`, `ar`, or `all` for every language. Overrides the language implied by the country, and reaches languages that have no country site. Defaults to the country's language."),
       }),
-      renamed: {"stars":"stars[]"},
+      names: {"stars":"stars[]"},
     },
     options,
   );

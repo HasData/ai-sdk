@@ -11,7 +11,7 @@ export interface WebScrapingInput {
   proxyCountry?: "US" | "UK" | "DE" | "IE" | "FR" | "IT" | "SE" | "BR" | "CA" | "JP" | "SG" | "IN" | "ID" | "IL";
   blockResources?: boolean;
   blockAds?: boolean;
-  blockUrls?: Record<string, unknown>[];
+  blockUrls?: string[];
   wait?: number;
   waitFor?: string;
   jsScenario?: Record<string, unknown>[];
@@ -22,8 +22,8 @@ export interface WebScrapingInput {
   extractEmails?: boolean;
   extractLinks?: boolean;
   extractMeta?: boolean;
-  includeOnlyTags?: Record<string, unknown>[];
-  excludeTags?: Record<string, unknown>[];
+  includeOnlyTags?: string[];
+  excludeTags?: string[];
   removeBase64Images?: boolean;
   outputFormat?: ("json" | "html" | "markdown" | "text")[];
   aiExtractRules?: Record<string, unknown>;
@@ -43,7 +43,7 @@ export function webScraping(options: HasDataOptions = {}): Tool<WebScrapingInput
         proxyCountry: z.enum(["US", "UK", "DE", "IE", "FR", "IT", "SE", "BR", "CA", "JP", "SG", "IN", "ID", "IL"]).optional().describe("Optional proxy country code."),
         blockResources: z.boolean().optional().describe("Whether to block loading of resources like images and stylesheets."),
         blockAds: z.boolean().optional().describe("Whether to block ads."),
-        blockUrls: z.array(z.record(z.string(), z.unknown())).optional().describe("List of URLs to block."),
+        blockUrls: z.array(z.string()).optional().describe("List of URLs to block."),
         wait: z.number().int().optional().describe("Time in milliseconds to wait after the page load."),
         waitFor: z.string().optional().describe("CSS selector to wait for before scraping."),
         jsScenario: z.array(z.record(z.string(), z.unknown())).optional().describe("Enables custom JavaScript interactions on the target webpage during scraping. It's an array where each object defines a specific action or step. These actions can include clicking elements, waiting for elements, executing custom scripts, and more. Key actions within this field include: - `evaluate`: Run custom JavaScript code on the page. - `click`: Click on an element specified by a CSS selector. - `wait`: Pause for a set duration (in milliseconds). - `waitFor`: Delay until a specific element appears. - `waitForAndClick`: Combine waiting for an element and then clicking it. - `scrollX`, `scrollY`: Scroll to specified positions on the page. - `fill`: Enter values into input fields identified by CSS selectors. Actions are executed sequentially."),
@@ -54,8 +54,8 @@ export function webScraping(options: HasDataOptions = {}): Tool<WebScrapingInput
         extractEmails: z.boolean().optional().describe("Extract emails from the page."),
         extractLinks: z.boolean().optional().describe("Extract links from the page."),
         extractMeta: z.boolean().optional().describe("Return the page's title, description, language, canonical URL, OpenGraph and Twitter tags and parsed JSON-LD in `metadata`."),
-        includeOnlyTags: z.array(z.record(z.string(), z.unknown())).optional().describe("The `includeOnlyTags` parameter accepts an array of valid CSS selectors. When specified, only the elements matching these selectors will be included in the response content. Each value must be a valid `querySelectorAll` selector. Useful for extracting specific parts of the document."),
-        excludeTags: z.array(z.record(z.string(), z.unknown())).optional().describe("The `excludeTags` parameter accepts an array of valid CSS selectors. Elements matching these selectors will be removed from the final output. Each value must be a valid `querySelectorAll` selector. This can be used to remove ads, scripts, or other unwanted sections."),
+        includeOnlyTags: z.array(z.string()).optional().describe("The `includeOnlyTags` parameter accepts an array of valid CSS selectors. When specified, only the elements matching these selectors will be included in the response content. Each value must be a valid `querySelectorAll` selector. Useful for extracting specific parts of the document."),
+        excludeTags: z.array(z.string()).optional().describe("The `excludeTags` parameter accepts an array of valid CSS selectors. Elements matching these selectors will be removed from the final output. Each value must be a valid `querySelectorAll` selector. This can be used to remove ads, scripts, or other unwanted sections."),
         removeBase64Images: z.boolean().optional().describe("If set to `true`, any images embedded as base64-encoded strings will be removed from the output. Useful for reducing response size or when base64 images are not needed."),
         outputFormat: z.array(z.enum(["json", "html", "markdown", "text"])).optional().describe("The outputFormat parameter specifies the desired response format: `html`, `text`, `markdown`, or `json`. If only one of `html`, `text`, or `markdown` is provided, the API returns the response in that format. If multiple formats are specified, the API returns a JSON response with keys for each requested format. If `json` is included with any other format, the API returns a JSON response with keys for the other specified formats."),
         aiExtractRules: z.record(z.string(), z.unknown()).optional().describe("Defines custom rules for AI-based data extraction using LLMs. This enables the system to extract structured data directly from the HTML of the page. Each key in the object represents a desired output field name, and the value specifies its type and optional description to guide the AI. Supported types: - `string`: plain text value - `number`: numeric value - `boolean`: true/false - `list`: an array of values - `item`: a nested object with its own structure defined under `output`"),

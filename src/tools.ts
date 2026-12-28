@@ -1,14 +1,16 @@
 import { type Tool, tool } from 'ai';
 import { z } from 'zod';
 import { type HasDataOptions, request } from './client.js';
-import { compact, truncateText } from './compact.js';
+import { compact, fitResponse, truncateText } from './compact.js';
 
 type Json = Record<string, any>;
 
 const list = (value: unknown): Json[] => (Array.isArray(value) ? value : []);
 
 const country = z.string().optional().describe('Two-letter country code to search from, for example us, gb or de');
-const language = z.string().optional().describe('Two-letter language code of the results, for example en or de');
+const language = z.string().optional().describe('Language code of the results, for example en, de, pt-br or zh-cn');
+
+const languageCode = (code?: string) => (code?.toLowerCase() === 'zh' ? 'zh-cn' : code?.toLowerCase());
 
 export interface GoogleSearchInput {
   query: string;
@@ -26,11 +28,13 @@ export interface GoogleSearchResult {
 }
 
 export interface GoogleSearchOutput {
+  /** What was cut to fit `maxCharacters`. */
+  truncated?: string;
   results: GoogleSearchResult[];
   /** Direct answer Google shows above the results. */
   answer?: string;
   aiOverview?: { text: string; sources: { title?: string; url: string }[] };
-  knowledgeGraph?: Record<string, unknown>;
+  knowledgeGraph?: { title?: string; description?: string; facts?: Record<string, string> };
   relatedQuestions?: string[];
 }
 
@@ -42,9 +46,12 @@ function blockText(blocks: unknown): string {
     .join('\n');
 }
 
-function answerText(box: Json | undefined): string | undefined {
-  const text = box?.answer ?? box?.result ?? box?.snippet ?? box?.title;
-  return typeof text === 'string' ? text : undefined;
+/** The first answer box: a short answer, a quoted snippet or a table. */
+function answerText(boxes: unknown): string | undefined {
+  const box = list(boxes)[0];
+  if (!box) return undefined;
+  const rows = [box.table?.headers, ...list(box.table?.rows)].filter(Array.isArray).map((row) => row.join(' | '));
+  return [box.title, box.answer ?? box.snippet, box.detail, ...rows, box.link].filter(Boolean).join('\n') || undefined;
 }
 
 /** Live Google results: links, snippets, the direct answer and AI Overview. */
@@ -63,11 +70,15 @@ export function googleSearch(options: HasDataOptions = {}): Tool<GoogleSearchInp
     }),
     execute: async ({ query, country, language, timeRange, page }: GoogleSearchInput, { abortSignal }): Promise<GoogleSearchOutput> => {
       const data = (await request(
-        { method: 'GET', url: 'https://api.hasdata.com/scrape/google-light/serp' },
         {
-          q: query,
-          gl: country?.toLowerCase(),
-          hl: language,
+          method: 'GET',
+          url: 'https://api.hasdata.com/scrape/google-light/serp',
+          names: { query: 'q', country: 'gl', language: 'hl' },
+        },
+        {
+          query,
+          country: country?.toLowerCase(),
+          language: languageCode(language),
           tbs: timeRange && `qdr:${timeRange[0]}`,
           start: page && page > 1 ? (page - 1) * 10 : undefined,
         },
@@ -85,13 +96,19 @@ export function googleSearch(options: HasDataOptions = {}): Tool<GoogleSearchInp
               sources: list(data.aiOverview.references).map((source) => compact({ title: source.title, url: source.link })),
             }
           : undefined,
-        knowledgeGraph: graph && compact({ title: graph.title, type: graph.type, description: graph.description, website: graph.website }),
+        knowledgeGraph:
+          graph &&
+          compact({
+            title: graph.title,
+            description: graph.description?.snippet,
+            facts: Object.fromEntries(list(graph.attributes).map(({ name, value }) => [name, value])),
+          }),
         results: list(data.organicResults).map((result) =>
           compact({ title: result.title, url: result.link, snippet: result.snippet, date: result.date }),
         ),
         relatedQuestions: list(data.relatedQuestions).map((item) => item.question),
       });
-      return { ...extras, results };
+      return fitResponse({ ...extras, results }, options.maxCharacters) as GoogleSearchOutput;
     },
   });
 }
@@ -103,7 +120,7 @@ export interface ScrapeWebPageInput {
 export interface ScrapeWebPageOutput {
   url: string;
   /** HTTP status of the page itself. */
-  statusCode: number;
+  statusCode?: number;
   title?: string;
   description?: string;
   /** The page as Markdown. */
@@ -129,14 +146,16 @@ export function scrapeWebPage(options: HasDataOptions = {}): Tool<ScrapeWebPageI
         { url, autoMode: true, extractMeta: true, outputFormat: ['markdown', 'json'] },
         options,
         abortSignal,
-      )) as Json;
-      const markdown = String(data.markdown ?? '');
+      )) as Json | string;
+      // `params` may ask for one format, then the API returns the page itself
+      const page: Json = typeof data === 'string' ? { markdown: data } : data;
+      const markdown = String(page.markdown ?? page.text ?? page.content ?? '');
       const { text, truncated } = truncateText(markdown, options.maxCharacters);
       return compact<ScrapeWebPageOutput>({
         url,
-        statusCode: data.statusCode,
-        title: data.metadata?.title,
-        description: data.metadata?.description,
+        statusCode: page.statusCode,
+        title: page.metadata?.title,
+        description: page.metadata?.description,
         content: text || 'The page has no text.',
         truncated: truncated ? `first ${text.length} of ${markdown.length} characters` : undefined,
       });
@@ -150,6 +169,8 @@ export interface ExtractFromWebPageInput {
 }
 
 export interface ExtractFromWebPageOutput {
+  /** What was cut to fit `maxCharacters`. */
+  truncated?: string;
   url: string;
   /** HTTP status of the page itself. */
   statusCode: number;
@@ -193,7 +214,10 @@ export function extractFromWebPage(options: HasDataOptions = {}): Tool<ExtractFr
         options,
         abortSignal,
       )) as Json;
-      return { url, statusCode: data.statusCode, data: data.aiResponse ?? {} };
+      return fitResponse(
+        { url, statusCode: data.statusCode, data: data.aiResponse ?? {} },
+        options.maxCharacters,
+      ) as ExtractFromWebPageOutput;
     },
   });
 }
@@ -224,6 +248,8 @@ export interface GoogleMapsPlace {
 }
 
 export interface GoogleMapsSearchOutput {
+  /** What was cut to fit `maxCharacters`. */
+  truncated?: string;
   places: GoogleMapsPlace[];
 }
 
@@ -242,18 +268,21 @@ export function googleMapsSearch(options: HasDataOptions = {}): Tool<GoogleMapsS
     }),
     execute: async ({ query, latitude, longitude, country, language }: GoogleMapsSearchInput, { abortSignal }): Promise<GoogleMapsSearchOutput> => {
       const data = (await request(
-        { method: 'GET', url: 'https://api.hasdata.com/scrape/google-maps/search' },
         {
-          q: query,
+          method: 'GET',
+          url: 'https://api.hasdata.com/scrape/google-maps/search',
+          names: { query: 'q', country: 'gl', language: 'hl' },
+        },
+        {
+          query,
           ll: latitude !== undefined && longitude !== undefined ? `@${latitude},${longitude},14z` : undefined,
-          gl: country?.toLowerCase(),
-          hl: language,
+          country: country?.toLowerCase(),
+          language: languageCode(language),
         },
         options,
         abortSignal,
       )) as Json;
-      return {
-        places: list(data.localResults).map((place) =>
+      const places = list(data.localResults).map((place) =>
           compact({
             title: place.title,
             placeId: place.placeId,
@@ -269,8 +298,8 @@ export function googleMapsSearch(options: HasDataOptions = {}): Tool<GoogleMapsS
             latitude: place.gpsCoordinates?.latitude,
             longitude: place.gpsCoordinates?.longitude,
           }),
-        ),
-      };
+        );
+      return fitResponse({ places }, options.maxCharacters) as GoogleMapsSearchOutput;
     },
   });
 }

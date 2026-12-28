@@ -19,7 +19,7 @@ function fakeApi(...answers) {
   const fetch = async (url, init) => {
     calls.push({ url: new URL(url), ...init, body: init.body && JSON.parse(init.body) });
     const { status = 200, json, text } = answers[Math.min(calls.length, answers.length) - 1];
-    return new Response(text ?? JSON.stringify(json), {
+    return new Response(text ?? JSON.stringify(json) ?? '', {
       status,
       headers: { 'content-type': text === undefined ? 'application/json; charset=utf-8' : 'text/html' },
     });
@@ -31,7 +31,12 @@ test('googleSearch sends the filters and returns a short result', async () => {
   const { calls, options } = fakeApi({
     json: {
       requestMetadata: { id: '1', html: 'https://files.example/1.html' },
-      answerBox: { type: 'calculator', result: '4' },
+      answerBox: [{ title: '100 US dollars =', answer: '93.75 Euro', table: { headers: ['USD', 'EUR'], rows: [['1', '0.94']] } }],
+      knowledgeGraph: {
+        title: 'Euro',
+        description: { snippet: 'Currency', source: 'Wikipedia' },
+        attributes: [{ name: 'Symbol', value: '€' }],
+      },
       aiOverview: {
         textBlocks: [
           { type: 'paragraph', snippet: 'Intro' },
@@ -43,13 +48,20 @@ test('googleSearch sends the filters and returns a short result', async () => {
       relatedQuestions: [{ question: 'Why?' }],
     },
   });
-  const result = await googleSearch(options).execute({ query: '2+2', country: 'US', timeRange: 'week', page: 3 }, {});
+  const result = await googleSearch(options).execute({ query: '100 usd', country: 'US', language: 'zh', timeRange: 'week', page: 3 }, {});
 
-  assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { q: '2+2', gl: 'us', tbs: 'qdr:w', start: '20' });
+  assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), {
+    q: '100 usd',
+    gl: 'us',
+    hl: 'zh-cn',
+    tbs: 'qdr:w',
+    start: '20',
+  });
   assert.equal(calls[0].headers['x-api-key'], 'test-key');
   assert.equal(calls[0].headers['x-request-source'], 'ai-sdk');
   assert.deepEqual(result, {
-    answer: '4',
+    answer: '100 US dollars =\n93.75 Euro\nUSD | EUR\n1 | 0.94',
+    knowledgeGraph: { title: 'Euro', description: 'Currency', facts: { Symbol: '€' } },
     aiOverview: { text: 'Intro\nFirst\none\ntwo', sources: [{ title: 'Source', url: 'https://a.example' }] },
     results: [{ title: 'A', url: 'https://a.example', snippet: 'text' }],
     relatedQuestions: ['Why?'],
@@ -63,6 +75,24 @@ test('params from the developer win over the model', async () => {
     {},
   );
   assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { q: 'cafe', gl: 'de', ll: '@52.5,13.4,14z' });
+});
+
+test('params win under the name of the tool and under the name of the API', async () => {
+  const { calls, options } = fakeApi({ json: {} });
+  const input = { keyword: '33321', type: 'forSale', price_max: 900_000, homeTypes: ['house'] };
+  await redfinListing({ ...options, params: { price_max: 500_000, homeTypes: ['condo'] } }).execute(input, {});
+  await redfinListing({ ...options, params: { 'price[max]': 500_000, 'homeTypes[]': ['condo'] } }).execute(input, {});
+  for (const { url } of calls) {
+    assert.deepEqual(url.searchParams.getAll('price[max]'), ['500000']);
+    assert.deepEqual(url.searchParams.getAll('homeTypes[]'), ['condo']);
+    assert.equal(url.searchParams.has('price_max'), false);
+  }
+});
+
+test('scrapeWebPage reads a page the API returned as text', async () => {
+  const { options } = fakeApi({ text: '# Hello' });
+  const result = await scrapeWebPage({ ...options, params: { outputFormat: ['markdown'] } }).execute({ url: 'https://a.example' }, {});
+  assert.equal(result.content, '# Hello');
 });
 
 test('scrapeWebPage says when the page was cut', async () => {
@@ -113,6 +143,27 @@ test('a long response loses list items and names what was cut', async () => {
   assert.match(result.truncated, /items/);
 });
 
+test('results of any shape stay within maxCharacters', async () => {
+  const quotes = (length) => '"\\n'.repeat(length / 2);
+  const shapes = {
+    'page with quotes and line breaks': { content: quotes(500_000), links: Array(50).fill('https://a.example'), emails: ['a@a.example', 'b@a.example'] },
+    'two large places': { places: [1, 2].map((id) => ({ id, reviews: Array(300).fill('z'.repeat(100)) })) },
+    list: Array.from({ length: 5_000 }, (_, id) => ({ id })),
+    'many short fields': Object.fromEntries(Array.from({ length: 9_000 }, (_, id) => [`field${id}`, 'value'])),
+  };
+  for (const [name, json] of Object.entries(shapes)) {
+    const result = await googleSerpLight(fakeApi({ json }).options).execute({ q: 'a' }, {});
+    const { length } = JSON.stringify(result);
+    assert.ok(length <= 40_000 && length > 15_000, `${name}: ${length}`);
+    assert.ok(result.truncated, name);
+    if (json.emails) assert.deepEqual([result.links, result.emails], [json.links, json.emails]);
+    if (json.places) assert.equal(result.places.length, 2);
+  }
+  const organicResults = Array.from({ length: 50 }, (_, i) => ({ title: `T${i}`, link: 'https://a.example', snippet: 's'.repeat(100) }));
+  const short = await googleSearch({ ...fakeApi({ json: { organicResults } }).options, maxCharacters: 2_000 }).execute({ query: 'a' }, {});
+  assert.ok(JSON.stringify(short).length <= 2_000 && short.results.length > 3);
+});
+
 test('waits for a free slot when the plan limit is reached', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const busy = { status: 429, json: { code: 'concurrency_limit', message: 'Concurrency limit reached (1).' } };
@@ -134,6 +185,21 @@ test('stops waiting when the run is aborted', async () => {
   assert.equal(calls.length, 1);
 });
 
+test('gives up at timeoutMs and says what it was waiting for', async () => {
+  const never = (_, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  await assert.rejects(googleSearch({ apiKey: 'k', fetch: never, timeoutMs: 20 }).execute({ query: 'a' }, {}), {
+    name: 'HasDataError',
+    message: /did not answer in time/,
+  });
+  const { options } = fakeApi({ status: 429, json: { code: 'concurrency_limit' } });
+  await assert.rejects(googleSearch({ ...options, timeoutMs: 50 }).execute({ query: 'a' }, {}), { code: 'concurrency_limit' });
+});
+
+test('a broken key never gets into the error the model reads', async () => {
+  const call = (apiKey) => googleSearch({ apiKey }).execute({ query: 'a' }, {});
+  await assert.rejects(call('sec\nret'), (error) => error instanceof HasDataError && !/sec|ret\b/.test(error.message.replace('retry', '')));
+});
+
 test('errors carry the reason, the status and what to do', async () => {
   const call = (answer) => googleSearch(fakeApi(answer).options).execute({ query: 'a' }, {});
   await assert.rejects(call({ status: 401, json: { message: 'Unauthorized' } }), (error) => {
@@ -144,8 +210,10 @@ test('errors carry the reason, the status and what to do', async () => {
   });
   await assert.rejects(call({ status: 403, json: { code: 'not_enough_credits' } }), { code: 'not_enough_credits', message: /out of credits/ });
   await assert.rejects(call({ status: 422, json: { errors: [{ field: 'gl', message: 'enum validation failed' }] } }), {
-    message: /gl: enum validation failed/,
+    message: /country: enum validation failed/,
   });
+  await assert.rejects(call({ status: 400, json: { errorMessage: 'Invalid api response' } }), { message: /Retry once/ });
+  await assert.rejects(call({ status: 200, text: undefined, json: undefined }), { name: 'HasDataError', message: /cut off/ });
   await assert.rejects(call({ status: 500, json: { requestMetadata: { id: '9' }, errorMessage: 'timeout' } }), {
     requestId: '9',
     message: /timeout/,

@@ -66,7 +66,7 @@ export function googleHotels(options: HasDataOptions = {}): Tool<GoogleHotelsInp
         nextPageToken: z.string().optional().describe("Token to fetch the next page of hotel results. Returned in the `pagination` field of a previous response."),
         propertyToken: z.string().optional().describe("Token used to retrieve details for a specific property. Returned in each property in the results."),
       }),
-      renamed: {"propertyType":"propertyType[]","amenity":"amenity[]"},
+      names: {"propertyType":"propertyType[]","amenity":"amenity[]"},
     },
     options,
   );

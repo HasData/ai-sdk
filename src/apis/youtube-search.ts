@@ -38,7 +38,7 @@ export function youtubeSearch(options: HasDataOptions = {}): Tool<YoutubeSearchI
         filters: z.array(z.enum(["hd", "subtitles", "cc", "d3", "live", "bought", "k4", "d360", "location", "hdr", "vr180"])).optional().describe("Feature flags to require on results. Multiple values are combined with AND (every flag must apply). - `hd` — HD quality - `k4` — 4K quality - `hdr` — HDR - `subtitles` — has subtitles/closed captions - `cc` — Creative Commons license - `d3` — 3D video - `d360` — 360° video - `vr180` — VR180 video - `live` — currently live - `bought` — purchased/paid content - `location` — has a geographic location tag"),
         paginationToken: z.string().optional().describe("Token returned in the previous response to fetch the next page."),
       }),
-      renamed: {"filters":"filters[]"},
+      names: {"filters":"filters[]"},
     },
     options,
   );

@@ -16,11 +16,15 @@ jobs:
       matrix:
         ai: ['5', '6', '7']
         zod: ['3.25.76', '4']
+        node: [22]
+        include:
+          - { ai: '5', zod: '4', node: 20 }
+          - { ai: '6', zod: '4', node: 20 }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
       - run: npm run typecheck

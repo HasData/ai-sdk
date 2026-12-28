@@ -17,31 +17,30 @@ export class HasDataError extends Error {
     this.requestId = details.requestId;
   }
 
-  static fromNetwork(cause: unknown, timedOut: boolean): HasDataError {
+  static missingKey(): HasDataError {
     return new HasDataError(
-      timedOut
-        ? 'HasData did not answer in time. Retry once with a narrower request.'
-        : `HasData could not be reached (${cause instanceof Error ? cause.message : String(cause)}). Retry once.`,
-      { cause },
+      `The HasData API key is missing. Set HASDATA_API_KEY or pass { apiKey } to the tool. Get a key at ${APP}/sign-up`,
     );
   }
 
-  static fromResponse(status: number, text: string): HasDataError {
+  static timeout(cause: unknown): HasDataError {
+    return new HasDataError('HasData did not answer in time. Continue without this result or ask for less at once.', { cause });
+  }
+
+  static unreadable(cause: unknown): HasDataError {
+    return new HasDataError('HasData could not be reached or its answer was cut off. Retry once.', { cause });
+  }
+
+  static fromResponse(status: number, text: string, names: Record<string, string> = {}): HasDataError {
     const body = parseBody(text);
     const code = typeof body.code === 'string' ? body.code : undefined;
     const id = (body.requestMetadata as { id?: unknown } | undefined)?.id;
-    return new HasDataError(`HasData API error ${status}: ${explain(status, code, reasonOf(body, text))}`, {
+    return new HasDataError(`HasData API error ${status}: ${explain(status, code, reasonOf(body, text, names))}`, {
       status,
       code,
       requestId: typeof id === 'string' ? id : undefined,
     });
   }
-}
-
-export function missingKeyError(): HasDataError {
-  return new HasDataError(
-    `The HasData API key is missing. Set HASDATA_API_KEY or pass { apiKey } to the tool. Get a key at ${APP}/sign-up`,
-  );
 }
 
 function parseBody(text: string): Record<string, unknown> {
@@ -53,10 +52,12 @@ function parseBody(text: string): Record<string, unknown> {
   }
 }
 
-function reasonOf(body: Record<string, unknown>, text: string): string {
+function reasonOf(body: Record<string, unknown>, text: string, names: Record<string, string>): string {
   if (Array.isArray(body.errors)) {
+    // The model knows the parameters under the names of the tool
+    const shown = Object.fromEntries(Object.entries(names).map(([name, apiName]) => [apiName, name]));
     const fields = (body.errors as { field?: string; message?: string }[])
-      .map((error) => [error?.field, error?.message].filter(Boolean).join(': '))
+      .map((error) => [error?.field && (shown[error.field] ?? error.field), error?.message].filter(Boolean).join(': '))
       .filter(Boolean);
     if (fields.length) return fields.join('; ').slice(0, 1_000);
   }
@@ -83,11 +84,11 @@ function explain(status: number, code: string | undefined, reason: string): stri
   if (status === 429) {
     return `too many requests at the same time for this plan${because}. Make the calls one after another and retry.`;
   }
-  if (status === 422 || status === 400) {
+  if (status === 422) {
     return `the parameters were rejected${because}. Fix them and call again.`;
   }
   if (status === 404) {
-    return `nothing was found${because}. Check the URL or id before trying again.`;
+    return 'this API does not exist. Do not retry. The @hasdata/ai-sdk package may need an update.';
   }
   return `the request failed${because}. Retry once, then continue without this result.`;
 }

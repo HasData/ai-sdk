@@ -1,4 +1,5 @@
 export const DEFAULT_MAX_CHARACTERS = 40_000;
+const MIN_TEXT = 200;
 
 type Json = Record<string, unknown>;
 
@@ -12,20 +13,29 @@ export function truncateText(text: string, maxCharacters = DEFAULT_MAX_CHARACTER
   return { text: text.slice(0, end), truncated: true };
 }
 
-interface Largest {
+interface Part {
+  value: unknown[] | string;
   size: number;
   path: string;
-  set: (value: unknown) => void;
+  replace: (value: unknown) => void;
 }
 
-function findLargest<T>(root: Json, pick: (value: unknown) => value is T): (Largest & { value: T }) | undefined {
-  let largest: (Largest & { value: T }) | undefined;
-  const visit = (value: unknown, path: string, set: (next: unknown) => void) => {
-    if (pick(value)) {
-      const own = size(value);
-      if (!largest || own > largest.size) largest = { size: own, path, set, value };
+/** The largest part that can be shortened; a list of two or three items only when nothing else is left. */
+function findLargest(root: Json): Part | undefined {
+  let largest: Part | undefined;
+  let shortList: Part | undefined;
+  const visit = (value: unknown, path: string, replace: Part['replace']) => {
+    if (typeof value === 'string') {
+      if (value.length > MIN_TEXT && size(value) > (largest?.size ?? 0)) largest = { value, size: size(value), path, replace };
+      return;
     }
     if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value) && value.length > 1) {
+      const part = { value, size: size(value), path, replace };
+      if (value.length > 3) {
+        if (part.size > (largest?.size ?? 0)) largest = part;
+      } else if (part.size > (shortList?.size ?? 0)) shortList = part;
+    }
     const node = value as Json;
     for (const key of Object.keys(node)) {
       visit(node[key], Array.isArray(value) ? `${path}[]` : path ? `${path}.${key}` : key, (next) => {
@@ -34,54 +44,47 @@ function findLargest<T>(root: Json, pick: (value: unknown) => value is T): (Larg
     }
   };
   visit(root, '', () => {});
-  return largest;
+  return largest ?? shortList;
 }
 
-const isLongList = (value: unknown): value is unknown[] => Array.isArray(value) && value.length > 1;
-const isLongText = (value: unknown): value is string => typeof value === 'string' && value.length > 200;
-
 /**
- * Fits an API response into the limit: the longest lists lose items from the end first, then long texts are cut.
- * `truncated` tells the model what is missing.
+ * Fits an API response into the limit: the largest list loses items from the end, or the largest text is cut,
+ * until the rest fits. `truncated` tells the model what is missing.
  */
 export function fitResponse(response: unknown, maxCharacters = DEFAULT_MAX_CHARACTERS): unknown {
   if (typeof response === 'string') {
     const { text, truncated } = truncateText(response, maxCharacters);
     return truncated ? { content: text, truncated: `first ${text.length} of ${response.length} characters` } : text;
   }
-  if (!response || typeof response !== 'object' || Array.isArray(response)) return response;
+  if (!response || typeof response !== 'object') return response;
 
-  const { requestMetadata, ...rest } = structuredClone(response) as Json;
+  const { requestMetadata, ...rest } = structuredClone(Array.isArray(response) ? { items: response } : response) as Json;
   const id = (requestMetadata as Json | undefined)?.id;
   const result: Json = id ? { requestId: id, ...rest } : rest;
+  if (size(result) <= maxCharacters) return Array.isArray(response) ? response : result;
 
-  const originalLengths = new Map<string, number>();
+  // Leaves room for the note
+  const limit = Math.max(maxCharacters - 400, maxCharacters / 2);
+  const shortened = new Set<string>();
   let excess: number;
-  while ((excess = size(result) - maxCharacters) > 0) {
-    const list = findLargest(result, isLongList);
-    if (list) {
-      const share = Math.min(0.5, excess / list.size);
-      const keep = Math.max(1, Math.floor(list.value.length * (1 - share)));
-      originalLengths.set(list.path, Math.max(originalLengths.get(list.path) ?? 0, list.value.length));
-      list.set(list.value.slice(0, Math.min(keep, list.value.length - 1)));
-      continue;
+  while ((excess = size(result) - limit) > 0) {
+    const part = findLargest(result);
+    if (!part) {
+      return { requestId: id, content: truncateText(JSON.stringify(result), limit / 2).text, truncated: 'Only the start of the response fits.' };
     }
-    const text = findLargest(result, isLongText);
-    if (!text) break;
-    originalLengths.set(text.path, Math.max(originalLengths.get(text.path) ?? 0, text.value.length));
-    text.set(truncateText(text.value, Math.max(200, text.value.length - Math.max(excess, 100))).text);
+    shortened.add(part.path);
+    const keep = Math.max(0.5, 1 - excess / part.size);
+    const length = Math.min(part.value.length - 1, Math.floor(part.value.length * keep));
+    part.replace(typeof part.value === 'string' ? truncateText(part.value, Math.max(MIN_TEXT, length)).text : part.value.slice(0, Math.max(1, length)));
   }
-  if (originalLengths.size) {
-    result.truncated = `Shortened to fit: ${[...originalLengths.keys()].join(', ')}. Narrow the request to see the rest.`;
-  }
+  const paths = [...shortened];
+  result.truncated = `Shortened to fit: ${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ' and more' : ''}. Narrow the request to see the rest.`;
   return result;
 }
 
 /** Drops empty fields, so the model does not pay for them. */
 export function compact<T extends object>(value: T): T {
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      ([, field]) => field !== undefined && field !== null && field !== '' && !(Array.isArray(field) && !field.length),
-    ),
-  ) as T;
+  const isEmpty = (field: unknown) =>
+    field === undefined || field === null || field === '' || (typeof field === 'object' && !Object.keys(field).length);
+  return Object.fromEntries(Object.entries(value).filter(([, field]) => !isEmpty(field))) as T;
 }

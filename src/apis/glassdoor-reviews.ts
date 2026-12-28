@@ -36,7 +36,7 @@ export function glassdoorReviews(options: HasDataOptions = {}): Tool<GlassdoorRe
         num: z.number().int().optional().describe("Number of reviews per page."),
         language: z.enum(["en", "fr", "de", "es", "pt", "it", "nl"]).optional().describe("Review language."),
       }),
-      renamed: {"employmentStatus":"employmentStatus[]"},
+      names: {"employmentStatus":"employmentStatus[]"},
     },
     options,
   );

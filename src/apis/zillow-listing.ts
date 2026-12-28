@@ -80,7 +80,7 @@ export function zillowListing(options: HasDataOptions = {}): Tool<ZillowListingI
         keywords: z.string().optional().describe("Additional keywords to refine the search."),
         page: z.number().optional().describe("The page number of the results to retrieve."),
       }),
-      renamed: {"price_min":"price[min]","price_max":"price[max]","beds_min":"beds[min]","beds_max":"beds[max]","baths_min":"baths[min]","baths_max":"baths[max]","yearBuilt_min":"yearBuilt[min]","yearBuilt_max":"yearBuilt[max]","lotSize_min":"lotSize[min]","lotSize_max":"lotSize[max]","squareFeet_min":"squareFeet[min]","squareFeet_max":"squareFeet[max]","homeTypes":"homeTypes[]","listingPublishOptions":"listingPublishOptions[]","propertyStatus":"propertyStatus[]","tours":"tours[]","otherAmenities":"otherAmenities[]","views":"views[]","pets":"pets[]","basement":"basement[]"},
+      names: {"price_min":"price[min]","price_max":"price[max]","beds_min":"beds[min]","beds_max":"beds[max]","baths_min":"baths[min]","baths_max":"baths[max]","yearBuilt_min":"yearBuilt[min]","yearBuilt_max":"yearBuilt[max]","lotSize_min":"lotSize[min]","lotSize_max":"lotSize[max]","squareFeet_min":"squareFeet[min]","squareFeet_max":"squareFeet[max]","homeTypes":"homeTypes[]","listingPublishOptions":"listingPublishOptions[]","propertyStatus":"propertyStatus[]","tours":"tours[]","otherAmenities":"otherAmenities[]","views":"views[]","pets":"pets[]","basement":"basement[]"},
     },
     options,
   );

@@ -7,6 +7,8 @@ const OUT = new URL('../src/apis/', import.meta.url);
 const SKIP = new Set(['web-crawl-api']);
 // A longer list of codes costs more tokens than it is worth, the model knows them
 const MAX_ENUM = 50;
+// The catalogue does not say what these lists hold
+const LIST_ITEMS = { blockUrls: 'string', includeOnlyTags: 'string', excludeTags: 'string', jsScenario: 'object' };
 
 const quote = (value) => JSON.stringify(value);
 const clean = (text = '') => text.replace(/\s+/g, ' ').trim();
@@ -33,7 +35,7 @@ function typeOf(schema) {
     case 'boolean':
       return 'boolean';
     case 'array': {
-      const item = schema.items ? typeOf(schema.items) : 'Record<string, unknown>';
+      const item = typeOf(schema.items);
       return item.includes('|') ? `(${item})[]` : `${item}[]`;
     }
     case 'object':
@@ -60,7 +62,7 @@ function zodOf(schema) {
     case 'boolean':
       return 'z.boolean()';
     case 'array':
-      return `z.array(${schema.items ? zodOf(schema.items) : 'z.record(z.string(), z.unknown())'})`;
+      return `z.array(${zodOf(schema.items)})`;
     case 'object':
       return `z.record(z.string(), ${schema.additionalProperties?.type === 'string' ? 'z.string()' : 'z.unknown()'})`;
     default:
@@ -86,14 +88,18 @@ function describe(schema) {
 function render(api) {
   const { schema } = api;
   const required = new Set(schema.required ?? []);
-  const renamed = {};
+  const names = {};
   const seen = new Set();
   const params = Object.entries(schema.properties).map(([name, param]) => {
+    if (param.type === 'array' && !param.items) {
+      if (!LIST_ITEMS[name]) throw new Error(`${api.slug}: add the item type of ${name} to LIST_ITEMS`);
+      param = { ...param, items: { type: LIST_ITEMS[name] } };
+    }
     // Model providers only accept these characters in property names
     const key = name.replace(/[^\w-]+/g, '_').replace(/_$/, '');
     if (seen.has(key)) throw new Error(`${api.slug}: two parameters become ${key}`);
     seen.add(key);
-    if (key !== name) renamed[key] = name;
+    if (key !== name) names[key] = name;
     return { key: /^[A-Za-z_]\w*$/.test(key) ? key : quote(key), param, optional: !required.has(name) };
   });
 
@@ -122,7 +128,7 @@ export function ${name}(options: HasDataOptions = {}): Tool<${input}, unknown> {
       description: ${quote(description)},
       inputSchema: z.object({
 ${params.map(({ key, param, optional }) => `        ${key}: ${zodOf(param)}${optional ? '.optional()' : ''}.describe(${quote(describe(param))}),`).join('\n')}
-      }),${Object.keys(renamed).length ? `\n      renamed: ${quote(renamed)},` : ''}
+      }),${Object.keys(names).length ? `\n      names: ${quote(names)},` : ''}
     },
     options,
   );

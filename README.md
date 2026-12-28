@@ -10,7 +10,7 @@ Give your AI SDK agent live Google results, any web page as Markdown, fields ext
 npm install @hasdata/ai-sdk ai zod
 ```
 
-Works with AI SDK 5, 6 and 7. Set the key as `HASDATA_API_KEY`, or pass `{ apiKey }` to a tool.
+Works with AI SDK 5, 6 and 7. The package is ESM only. Set the key as `HASDATA_API_KEY`, or pass `{ apiKey }` to a tool.
 
 ## Quick start
 
@@ -84,9 +84,9 @@ Every tool takes the same options:
 | Option | What it does |
 | --- | --- |
 | `apiKey` | HasData API key. Default: `HASDATA_API_KEY` |
-| `params` | API parameters you fix yourself, for example `{ gl: 'de' }`. The model cannot change them |
+| `params` | Request parameters you fix yourself, for example `{ gl: 'de' }`. The model cannot change them |
 | `maxCharacters` | Longest result, 40,000 by default. Long lists lose items from the end, and `truncated` tells the model what was cut |
-| `timeoutMs` | How long one call may take, 120,000 by default |
+| `timeoutMs` | How long one call may take, 300,000 by default |
 | `description` | Your own tool description for the model |
 
 ## Errors
@@ -96,9 +96,9 @@ A failed call throws a `HasDataError` with `status`, `code` and `requestId`. The
 - **401**: the API key is wrong or missing.
 - **403** with the code `not_enough_credits`: the workspace is out of credits.
 - **422**: a parameter is wrong. The message names it, and the model can fix it and call again.
-- **429**: more parallel calls than your plan allows. The tool waits for a free slot and tries again by itself.
+- **429**: more parallel calls than your plan allows. The tool waits for a free slot and tries again by itself until `timeoutMs`.
 
-The API does not charge for failed requests.
+The API does not charge for failed requests. A call you abort, or one that runs past `timeoutMs`, may still finish on our side and be charged.
 
 ## Free plan
 
