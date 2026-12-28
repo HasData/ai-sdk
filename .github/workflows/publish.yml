@@ -25,4 +25,10 @@ jobs:
       - name: Set version from the tag
         run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
       - run: npm test
-      - run: npm publish
+      - name: Publish, unless this version is already on npm
+        run: |
+          if [ -n "$(npm view "@hasdata/ai-sdk@${GITHUB_REF_NAME#v}" version 2>/dev/null)" ]; then
+            echo "already published"
+          else
+            npm publish
+          fi
