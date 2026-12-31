@@ -16,7 +16,7 @@ export function chatGptChat(options: HasDataOptions = {}): Tool<ChatGptChatInput
     {
       method: "GET",
       url: "https://api.hasdata.com/scrape/chatgpt/chat",
-      description: "The ChatGPT Scraper API sends a prompt to ChatGPT and returns the answer as text, together with the web sources ChatGPT consulted when it decided to search the web. No OpenAI account or API key is needed. Returns: Answer Text, Sources, Source Snippet, Publication Date, Conversation Title, Model, User Location.",
+      description: "The ChatGPT Scraper API sends a prompt to ChatGPT and returns the answer as text, together with the web sources ChatGPT consulted when it decided to search the web. No OpenAI account or API key is needed. Returns: Answer Text, Sources, Source Snippet, Search Queries, Publication Date, Conversation Title, Model, User Location.",
       inputSchema: z.object({
         prompt: z.string().describe("The question or instruction to send to ChatGPT, up to 8000 characters. A prompt that asks about recent events makes ChatGPT search the web and return sources; a general-knowledge prompt is answered from the model alone. The prompt also decides the language of the answer — write it in the language you want back, or ask for one explicitly (\"Antworte auf Deutsch\")."),
         lat: z.number().optional().describe("GPS latitude of the user's location. Requires `lon`."),
